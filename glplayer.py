@@ -15,6 +15,7 @@ import random
 import re
 import struct
 import sys
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -396,6 +397,22 @@ def split_args(s):
     return args
 
 
+# Commands whose arguments may hold free text, so spaces are not separators.
+TEXT_CMDS = {'text', 'set'}
+
+
+def split_old_args(args):
+    """GRASP 1.x ("OLDGRASP") scripts separate arguments with spaces as well
+    as commas (PLOAD BULLY 1): split unquoted fields on whitespace too."""
+    out = []
+    for a in args:
+        if '"' not in a and len(a.split()) > 1:
+            out += a.split()
+        else:
+            out.append(a)
+    return out
+
+
 def strip_comment(line):
     q = False
     for i, ch in enumerate(line):
@@ -426,7 +443,10 @@ def parse_script(text):
         m = CMD_RE.match(line)
         if not m:
             continue
-        prog.append((m.group(1).lower(), split_args(m.group(2))))
+        cmd, args = m.group(1).lower(), split_args(m.group(2))
+        if cmd not in TEXT_CMDS:
+            args = split_old_args(args)
+        prog.append((cmd, args))
     return prog, labels
 
 
@@ -744,7 +764,7 @@ class Player:
 
     def run(self):
         self.load_script(self.pick_script())
-        budget = 0
+        slice_start = time.monotonic()
         while not self.done:
             if self.pc >= len(self.prog):
                 if self.callstack:
@@ -763,16 +783,16 @@ class Player:
                 r = h(args)
                 if hasattr(r, 'send'):
                     yield from r
-                    budget = 0
+                    slice_start = time.monotonic()
             except Stop:
                 break
             except Exception as e:  # keep playing past broken commands
                 print('GL Player: %s %s: %s' % (cmd, ','.join(args), e),
                       file=sys.stderr)
-            budget += 1
-            if budget > 3000:
-                budget = 0
+            # Don't let a run of commands that never wait freeze the window.
+            if time.monotonic() - slice_start > 0.03:
                 yield ('sleep', 1)
+                slice_start = time.monotonic()
 
     # ---------- commands ----------
     def c_video(self, a):
@@ -841,6 +861,9 @@ class Player:
         yield from self.fade(fade, pic, pic.xoff, y, speed)
         if delay:
             yield from self.wait(delay)
+
+    # GRASP 1.x ("OLDGRASP") called PFADE plain FADE: FADE effect,buffer,speed,delay
+    c_fade = c_pfade
 
     def c_cfade(self, a):
         fade, x, y = self.num(a, 0), self.num(a, 1), self.num(a, 2)
@@ -1006,18 +1029,36 @@ class Player:
         self.scr()
         self.line(*(self.num(a, i) for i in range(4)))
 
+    def fill_rect(self, x0, y0, x1, y1):
+        """Fill an inclusive rectangle given in GRASP (bottom-left) coords."""
+        s = self.screen
+        x0, x1 = max(0, x0 + self.offx), min(s.w - 1, x1 + self.offx)
+        r0 = max(0, s.h - 1 - (y1 + self.offy))
+        r1 = min(s.h - 1, s.h - 1 - (y0 + self.offy))
+        if x1 < x0 or r1 < r0:
+            return
+        span = bytes([self.color & 255]) * (x1 - x0 + 1)
+        for r in range(r0, r1 + 1):
+            s.fb[r * s.w + x0:r * s.w + x1 + 1] = span
+        self.dirty = True
+
     def c_box(self, a):
         self.scr()
         x0, y0, x1, y1 = (self.num(a, i) for i in range(4))
         x0, x1 = sorted((x0, x1))
         y0, y1 = sorted((y0, y1))
-        for i in range(max(1, self.num(a, 4, 1))):
-            if x0 + i > x1 - i or y0 + i > y1 - i:
-                break
-            self.line(x0 + i, y0 + i, x1 - i, y0 + i)
-            self.line(x1 - i, y0 + i, x1 - i, y1 - i)
-            self.line(x1 - i, y1 - i, x0 + i, y1 - i)
-            self.line(x0 + i, y1 - i, x0 + i, y0 + i)
+        t = max(1, self.num(a, 4, 1))
+        if 2 * t > min(x1 - x0, y1 - y0):
+            # thick enough to cover the inside (old GRASP scripts fill
+            # the screen with BOX 0,0,319,199,100)
+            self.fill_rect(x0, y0, x1, y1)
+        else:
+            t -= 1
+            self.fill_rect(x0, y0, x1, y0 + t)
+            self.fill_rect(x0, y1 - t, x1, y1)
+            self.fill_rect(x0, y0, x0 + t, y1)
+            self.fill_rect(x1 - t, y0, x1, y1)
+        yield from self.frame(1)
 
     def c_circle(self, a):
         self.scr()
@@ -1150,6 +1191,14 @@ def display_tables(pal, display):
     return out
 
 
+def short_path(path):
+    """Show the home folder as ~ (shorter, and keeps the user name off screen)."""
+    home = os.path.expanduser('~')
+    if path == home or path.startswith(home + os.sep):
+        return '~' + path[len(home):]
+    return path
+
+
 class App:
     def __init__(self, root, directory):
         self.root, self.dir = root, directory
@@ -1201,7 +1250,7 @@ class App:
         c.create_text(W // 2, lh // 2 + 3, text='GL PLAYER  -  GRASP Animation Viewer',
                       fill=BLACK, font=self.bold)
         c.create_text(12, lh + 18, anchor='nw', fill=YELLOW, font=self.font,
-                      text='Directory: ' + self.dir)
+                      text='Directory: ' + short_path(self.dir))
         top = lh * 2 + 24
         bottom = H - lh * 2 - 10
         rows = max(1, (bottom - top) // lh)

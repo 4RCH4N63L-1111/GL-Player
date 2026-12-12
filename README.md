@@ -5,6 +5,10 @@ archives made with GRASP (GRAphical System for Presentation) in the late 1980s a
 early 1990s. GL Player reads the archive, runs its script and draws it in a window on
 a modern desktop. You don't need DOS, DOSBox or the original GRASP runtime.
 
+| The menu | Playing an animation |
+|----------|----------------------|
+| ![GL Player menu listing the .GL files in a folder](screenshots/menu.png) | ![GL Player playing ALLTOONS.GL, an old GRASP 1.x animation](screenshots/playing.png) |
+
 ## Requirements
 
 * **Python 3** (3.8 or newer)
@@ -94,6 +98,10 @@ A menu lists every `.GL` file in that folder.
 * **Script commands:** the common ones, including VIDEO, PLOAD, PFADE, PALETTE,
   CLOAD, PUTUP, CFADE, FLY, FLOAT, TEXT, WAITKEY, GOTO / GOSUB, MARK / LOOP,
   WHEN / IFKEY and LINK
+
+* **Old GRASP 1.x ("Ancient") animations**, the ones that otherwise need the obsolete
+  OLDGRASP viewer: space-separated arguments (`PLOAD BULLY 1`) and the old `FADE`
+  command are understood
 
 The player skips any command it does not recognise, so animations that use rarer
 features still play, but parts of them may be missing.
