@@ -14,8 +14,10 @@ import os
 import random
 import re
 import struct
+import base64
 import sys
 import time
+import zlib
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -36,6 +38,47 @@ MODES = {'a': (320, 200, 4), 'b': (320, 200, 16), 'c': (640, 200, 2),
          'p': (800, 600, 2), 'q': (800, 600, 16), 'r': (640, 400, 256),
          's': (640, 480, 256), 't': (800, 600, 256), 'u': (1024, 768, 2),
          'v': (1024, 768, 16), 'w': (360, 480, 256), 'x': (1024, 768, 256)}
+
+
+# GRASP 1.x MODE palettes 0-5 (CGA colours 1-3, as EGA16 indices)
+GRASP_CGA = [(3, 5, 7), (2, 4, 6), (3, 4, 7), (11, 13, 15), (10, 12, 14),
+             (11, 12, 15)]
+
+# Text modes: VIDEO 0 = 40x25, 1 = 80x25 colour, 2 = 80x25 mono. The screen
+# is kept as character/attribute bytes (2 per column), as GRASP addresses it.
+TEXT_MODES = {'0': 40, '1': 80, '2': 80}
+
+# IBM PC (code page 437) 8x8 character set, zlib + base64
+CP437_8X8 = (
+    'eNpNVb1rI0cUfziwUbHIIqQYsIiPYFIPlyBvMchgXB7p0iTNcIJJiiWIK8wWm7F8RbjiCCHF'
+    'gSFclyZ/wDWJYTnB4mJRKURkgiq7CUaVT8Uym9+bWZ3vrVZv35s373veEAWw53+cX16cW9ss'
+    'm+ltY1PnXJ70qJfkHid54ty8lzDt8l6CLZL3Nc3tFPINKXN8bBQ104vLy4tps/vx7k9VVWXK'
+    'GKOEFUdfHkk5Xq/ORmej0fc3hViq21u1FJPVxm1WE9rpDt2wu0NCWSGsEoaBDJ0tl9/tAdRx'
+    'dnDw2bHyvlrr5SDWeHkhiP9AE4nYxYK90057D4uicEAHpjEHwNgAb9lxL74FoRRroTRNPX1y'
+    '4vCckMyLLN5AUVkJaUpK0uT0ujqlsdRhn9RaS0F4hWBelbmsYvuylrJVHoTr98awEMWQLiaU'
+    'l7P5TZmTHEtATVkVJ7oIOK4y6n+VVi6OqS42MdNY3CCtVMesQEOu4h/jPBbjoNwbxh/sshX2'
+    'j82zA/jmjaxfQJDy56/fvJ5kJKGgriqqjcmNqVFO5A313KSoQ7oh9/Zqc/XWBVwUfn1mhlSW'
+    'pcNLigsgFHWjKELFka7FelGVtEZ69FNHz8u7+Rxy5c39v7OS84hdacL2TK7Xnp6nKkJwG96X'
+    'lysVIS/2W6+Y7QByj1P0I9B8jloxha3k2wxy7iWig5+K0ykVcfBxtEMqZlDo57R8qDq5RG6b'
+    'IItz1HWlEb65Bp2XBez1wa3AJ0RstaL+QFrp83vKGd9oL2/QOQl3IMXeUppobdIsNZ7LfDSG'
+    'QwKAr7086+d4PJ3rVauvy7RGPoiGWkVYZ3ODPu9v/fCRAof4gdMQkuejAewT8dhSV4ixEF1/'
+    'LjgvTIBFT397GcLlRJTO19GoODG831iKOiFOYUhFp0NiNESdH/UC7nwaMPunh3HCcj9C3rT5'
+    'gZzHps2H8B8W/EAbgYlgWTrgKLY615yf/z6xv97REO1eVTNvn/vII2DdC1h4R4egjcemjXvU'
+    'H4xGyFOIA3JCaY2OQL1y+Qh2DQ8MIdaLRT2DfiTDcj4Qr48n6gT/OH7eH3WC/mdfExeYHj+5'
+    'efPPrPRdkhOfT38KeQrihOETBwzHggFHk2gymfz9c18OgX959cUwYjmZZWicQbpIBxDDf7qg'
+    'z1+E55s/w/PXXXjEB7DZInwMAPd4ffMGvOXfR7zQAi+39H2E+ccfPAaDntACrV6xH/iiaU9C'
+    's+Vz4zC9Xd+y94Mfh8HUoTzy245kYLyjoKihd+36ofenYb5fB9+bC/SgtduwYf/RxnAU7O57'
+    'B4m8XW+oXWc571brWBsWsd9NC+GOapp1C7stbNdw7q6vrk9RzwUmD66KsmDg9OEqMIRLBAOF'
+    'M2evKl/miuUmWMcY6GPu2anF3MNpcjzPcj+g7qgvRR7kzXKJ4/5RZJdLqwuF4V7gfHD/AMJY'
+    'rrfXRY353Md0rnGvrDCZauru7T00wmIx9kI8f579zj/YTZP3l8oHuNvpvLj6IRFZGm60DNdK'
+    'HuYc4GEA/g8bypF2')
+_CHARSET = []
+
+
+def charset():
+    if not _CHARSET:
+        _CHARSET.append(zlib.decompress(base64.b64decode(CP437_8X8)))
+    return _CHARSET[0]
 
 
 def pad256(pal):
@@ -66,13 +109,11 @@ def default_palette(ncolors):
 
 
 def cga_palette(p, bg):
-    hi = 85 if p & 2 else 0
-    if p & 1:
-        cols = [(0, 170, 170), (170, 0, 170), (170, 170, 170)]
-    else:
-        cols = [(0, 170, 0), (170, 0, 0), (170, 85, 0)]
-    cols = [tuple(min(255, c + hi) for c in col) for col in cols]
-    return [EGA16[bg & 15]] + cols
+    """CGA palette byte (bit 0: cyan/magenta/white, bit 1: bright)."""
+    cols = (3, 5, 7) if p & 1 else (2, 4, 6)
+    if p & 2:
+        cols = tuple(c + 8 for c in cols)   # bright: brown becomes yellow
+    return [EGA16[bg & 15]] + [EGA16[c] for c in cols]
 
 
 # --------------------------------------------------------------------------
@@ -349,6 +390,25 @@ class Font:
         self.bpr = (self.w + 7) // 8
         self.size = size or self.bpr * self.h
         self.data = d[7:]
+        self.ext = {}
+        # GRASP defaults: gap = width/10 + 1, space = width of 'n' - gap
+        self.gap = self.w // 10 + 1
+        lo, hi = self.extent(ord('n'))
+        self.space = max(1, hi - lo - self.gap)
+
+    def extent(self, ch):
+        """(first, last + 1) inked column of a glyph: GRASP fonts are
+        proportional, each character drawn and advanced by its inked width."""
+        if ch not in self.ext:
+            g, lo, hi = self.glyph(ch), 0, 0
+            if g is not None:
+                cols = [c for c in range(self.w)
+                        if any(g[r * self.bpr + (c >> 3)] & (0x80 >> (c & 7))
+                               for r in range(self.h))]
+                if cols:
+                    lo, hi = cols[0], cols[-1] + 1
+            self.ext[ch] = (lo, hi)
+        return self.ext[ch]
 
     def glyph(self, ch):
         i = ch - self.first
@@ -510,12 +570,58 @@ class Screen:
         self.set_mode(mode)
 
     def set_mode(self, mode):
-        if mode not in MODES:
-            mode = 'l'
-        self.mode = mode
-        self.w, self.h, self.ncolors = MODES[mode]
-        self.fb = bytearray(self.w * self.h)
+        self.text = mode in TEXT_MODES
+        if self.text:
+            self.mode = mode
+            self.w, self.h, self.ncolors = TEXT_MODES[mode] * 2, 25, 16
+            self.fb = bytearray(b' \x07' * (self.w // 2 * self.h))
+        else:
+            if mode not in MODES:
+                mode = 'l'
+            self.mode = mode
+            self.w, self.h, self.ncolors = MODES[mode]
+            self.fb = bytearray(self.w * self.h)
         self.pal = default_palette(self.ncolors)
+        if mode == '2':
+            self.pal = pad256([(0, 0, 0)] + [(170, 170, 170)] * 7 +
+                              [(85, 85, 85)] + [(255, 255, 255)] * 7)
+        self.view = (0, 0)      # PAN: where the display starts reading
+        self._cells = {}
+
+    def frame(self):
+        """What the monitor shows: (pixel bytes, width, height)."""
+        if self.text:
+            return self.text_frame()
+        fb, n = bytes(self.fb), self.w * self.h
+        vx, vy = self.view
+        start = vy * self.w + vx
+        if not start:
+            return fb, self.w, self.h
+        # video memory is linear: panning shifts the whole picture and
+        # wraps rows, as the EGA start address register does
+        out = fb[start:start + n] if start > 0 else bytes(-start) + fb[:n + start]
+        return out + bytes(n - len(out)), self.w, self.h
+
+    def text_frame(self):
+        cols, font = self.w // 2, charset()
+        rows = []
+        for r in range(self.h):
+            line = self.fb[r * self.w:(r + 1) * self.w]
+            cells = []
+            for c in range(cols):
+                key = (line[2 * c], line[2 * c + 1])
+                cell = self._cells.get(key)
+                if cell is None:
+                    ch, at = key
+                    fg, bg = at & 15, (at >> 4) & 7
+                    glyph = font[ch * 8:ch * 8 + 8]
+                    cell = [bytes(fg if b & (0x80 >> i) else bg for i in range(8))
+                            for b in glyph]
+                    self._cells[key] = cell
+                cells.append(cell)
+            for k in range(8):
+                rows.append(b''.join(cell[k] for cell in cells))
+        return b''.join(rows), cols * 8, self.h * 8
 
 
 FRAME_MS = 15
@@ -531,13 +637,16 @@ class Player:
         self.files, self.order = load_gl(glpath)
         self.base = os.path.splitext(os.path.basename(glpath))[0].lower()
         self.screen = None
-        self.pics, self.clips = {}, {}
+        self.pics, self.clips, self.pic_pals = {}, {}, {}
         self.font = None
-        self.char_gap, self.space_gap = 1, None
+        self.char_gap = self.space_gap = None
         self.keybuf = []
         self.when = {}
         self.vars = {}
         self.color = None
+        self.color_set = False  # COLOR given since VIDEO (fills use 0 until then)
+        self.bgcolor = 0
+        self.fstyle = 0
         self.tran = False
         self.tran_cols = {0}
         self.offx = self.offy = 0
@@ -583,6 +692,9 @@ class Player:
             return int(float(a))
         except ValueError:
             pass
+        m = re.match(r'[-+]?\d+', a)
+        if m:
+            return int(m.group(0))
         v = self.vars.get(a.lstrip('@').lower())
         if v is not None:
             try:
@@ -714,31 +826,67 @@ class Player:
                 err += dx
                 y0 += sy
 
+    def draw_glyph(self, ch, x, y, color):
+        f, s = self.font, self.screen
+        g = f.glyph(ch)
+        lo, hi = f.extent(ch)
+        if g is None or hi <= lo:
+            return
+        ty = self.top(y, f.h)
+        for r in range(f.h):
+            yy = ty + r
+            if not 0 <= yy < s.h:
+                continue
+            rowbits = g[r * f.bpr:(r + 1) * f.bpr]
+            for c in range(lo, hi):
+                if rowbits[c >> 3] & (0x80 >> (c & 7)):
+                    xx = x + self.offx + c - lo
+                    if 0 <= xx < s.w:
+                        s.fb[yy * s.w + xx] = color & 255
+        self.dirty = True
+
+    # FSTYLE 0-6, from the GRASP 1.10 interpreter: copies drawn per character
+    # as (dx, dy, use background colour), then the extra advance.
+    FSTYLES = {0: ([(0, 0, 0)], 0),
+               1: ([(0, 0, 0), (1, 0, 0)], 1),          # bold across
+               2: ([(0, 0, 0), (0, 1, 0)], 0),          # bold down
+               3: ([(0, 0, 1), (1, 1, 0)], 1),          # shadows in the
+               4: ([(0, 0, 1), (-1, 1, 0)], 1),         # COLOR background
+               5: ([(0, 0, 1), (2, 2, 0)], 2),
+               6: ([(0, 0, 1), (-2, 2, 0)], 1)}
+
     def draw_text(self, x, y, text):
         f = self.font
         if not f:
             return x
-        s = self.screen
+        copies, extra = self.FSTYLES.get(self.fstyle, self.FSTYLES[0])
+        gap = f.gap if self.char_gap is None else self.char_gap
+        space = f.space if self.space_gap is None else self.space_gap
         for ch in text.encode('latin-1', 'replace'):
-            if ch == 32 and self.space_gap is not None:
-                x += self.space_gap
+            if ch == 32:
+                x += space
                 continue
-            g = f.glyph(ch)
-            if g is not None:
-                ty = self.top(y, f.h)
-                for r in range(f.h):
-                    yy = ty + r
-                    if not 0 <= yy < s.h:
-                        continue
-                    rowbits = g[r * f.bpr:(r + 1) * f.bpr]
-                    for c in range(f.w):
-                        if rowbits[c >> 3] & (0x80 >> (c & 7)):
-                            xx = x + self.offx + c
-                            if 0 <= xx < s.w:
-                                s.fb[yy * s.w + xx] = self.color & 255
-                self.dirty = True
-            x += f.w + self.char_gap
+            for dx, dy, bg in copies:
+                self.draw_glyph(ch, x + dx, y + dy,
+                                self.bgcolor if bg else self.color)
+            lo, hi = f.extent(ch)
+            x += extra + hi - lo + gap
         return x
+
+    def put_text(self, col, y, text):
+        """TEXT in a text mode: character cells, row 0 at the bottom."""
+        s = self.screen
+        row = s.h - 1 - (y + self.offy)
+        col += self.offx
+        attr = ((self.bgcolor & 7) << 4) | (self.color & 15)
+        if not 0 <= row < s.h:
+            return
+        for ch in text.encode('latin-1', 'replace'):
+            if 0 <= col < s.w // 2:
+                o = row * s.w + 2 * col
+                s.fb[o:o + 2] = bytes((ch, attr))
+            col += 1
+        self.dirty = True
 
     # ---------- main loop ----------
     def pick_script(self):
@@ -802,15 +950,36 @@ class Player:
         else:
             self.screen.set_mode(mode)
         self.color = self.screen.ncolors - 1
+        self.color_set = False
         self.palette_set = False
         self.dirty = True
+
+    def c_mode(self, a):
+        """GRASP 1.x CGA colours: MODE background,palette (palettes 0-5;
+        in 640x200 two-colour mode the first value is the foreground)."""
+        s = self.scr()
+        if s.mode not in ('a', 'c'):
+            return
+        pal = list(s.pal)
+        c = self.num(a, 0) & 15
+        if s.ncolors == 2:
+            pal[1] = EGA16[c or 7]
+        else:
+            pal[0] = EGA16[c]
+            n = self.num(a, 1) if len(a) > 1 else None
+            if n is not None and 0 <= n < len(GRASP_CGA):
+                pal[1:4] = [EGA16[i] for i in GRASP_CGA[n]]
+        self.apply_palette(pal)
+        self.palette_set = True
 
     def c_pload(self, a):
         d = self.find(a[0], ['.pic', '.gif'])
         if d is None:
             return
         hint = self.screen.mode if self.screen else None
-        self.pics[self.num(a, 1, 1)] = decode_pic(d, hint)
+        n = self.num(a, 1, 1)
+        self.pics[n] = decode_pic(d, hint)
+        self.pic_pals[n] = self.pics[n].pal    # PALETTE n still works after PFREE
 
     def c_cload(self, a):
         d = self.find(a[0], ['.clp', '.pic', '.gif'])
@@ -841,24 +1010,37 @@ class Player:
         self._free(self.clips, a)
 
     def c_palette(self, a):
-        pic = self.pics.get(self.num(a, 0, 1))
-        if pic:
-            self.scr(pic)
-            if pic.pal:
-                self.apply_palette(pic.pal)
-                self.palette_set = True
+        n = self.num(a, 0, 1)
+        pic = self.pics.get(n)
+        pal = pic.pal if pic else self.pic_pals.get(n)
+        self.scr(pic)
+        if pal:
+            self.apply_palette(pal)
+            self.palette_set = True
 
     def c_pfade(self, a):
         fade, buf = self.num(a, 0), self.num(a, 1, 1)
         speed, delay = self.num(a, 2), self.num(a, 3)
-        pic = self.pics.get(buf)
-        if not pic:
-            return
-        self.scr(pic)
-        if not self.palette_set and pic.pal:
-            self.apply_palette(pic.pal)
-        y = self.screen.h - pic.yoff - pic.h
-        yield from self.fade(fade, pic, pic.xoff, y, speed)
+        if buf == 0:
+            # buffer 0: fade the window to the current colour
+            s = self.scr()
+            x0, y0, x1, y1 = self.window or (0, 0, s.w, s.h)
+            fill = 32 if s.text else self.fill_color()
+            pic = Img(x1 - x0, y1 - y0, bytes([fill]) * ((x1 - x0) * (y1 - y0)))
+            yield from self.fade(fade, pic, x0, y0, speed)
+        else:
+            pic = self.pics.get(buf)
+            if not pic:
+                return
+            s = self.scr(pic)
+            if not self.palette_set and pic.pal:
+                self.apply_palette(pic.pal)
+            x, yo = pic.xoff, pic.yoff
+            if x + pic.w > s.w or yo + pic.h > s.h:
+                # PC Paint stores offsets that are not screen positions on
+                # full-screen pictures; GRASP draws those at the origin
+                x = yo = 0
+            yield from self.fade(fade, pic, x, s.h - yo - pic.h, speed)
         if delay:
             yield from self.wait(delay)
 
@@ -890,29 +1072,61 @@ class Player:
             yield from self.wait(delay)
 
     def _move(self, a, erase):
+        """FLY/FLOAT x1,y1,x2,y2,incr,delay,clips...: one clip per frame,
+        stepping incr pixels along the line, as GRASP 1.10 does. A move
+        ends on reaching x2,y2; when start = end each clip is shown once."""
         x1, y1, x2, y2 = (self.num(a, i) for i in range(4))
         incr, delay = max(1, abs(self.num(a, 4, 1))), self.num(a, 5)
-        clips = [self.clips.get(self.num(a, i)) for i in range(6, len(a))]
-        clips = [c for c in clips if c] or ([self.clips[min(self.clips)]]
-                                            if self.clips else [])
+        ids, rest = [], a[6:]
+        for i, t in enumerate(rest):
+            if t.strip() == '-' and ids and i + 1 < len(rest):
+                ids += range(ids[-1] + 1, self.num(rest, i + 1))   # 1,-,12
+            else:
+                ids.append(self.num(rest, i))
+        clips = [c for c in (self.clips.get(n) for n in ids) if c]
+        if not clips and self.clips:
+            clips = [self.clips[min(self.clips)]]
         if not clips:
             return
         s = self.scr(clips[0])
-        dist = max(abs(x2 - x1), abs(y2 - y1))
-        steps = max(1, dist // incr)
-        for i in range(steps + 1):
+        dx, dy = abs(x2 - x1), abs(y2 - y1)
+        sx, sy = (1 if x2 >= x1 else -1), (1 if y2 >= y1 else -1)
+        still = dx == 0 and dy == 0
+        err = max(dx, dy) // 2
+        x, y, i, left = x1, y1, 0, len(clips)
+
+        def done():
+            return x == x2 and y == y2 and (left <= 0 or not still)
+
+        while not done():
             c = clips[i % len(clips)]
-            x = x1 + (x2 - x1) * i // steps + self.offx
-            y = self.top(y1 + (y2 - y1) * i // steps, c.h)
+            px, py = x + self.offx, self.top(y, c.h)
             saved = None
-            if erase and i < steps:
-                b = self.bounds(x, y, c.w, c.h, False)
+            if erase:
+                b = self.bounds(px, py, c.w, c.h, False)
                 if b:
                     saved = (b, [bytes(s.fb[r * s.w + b[0]:r * s.w + b[2]])
                                  for r in range(b[1], b[3])])
-            self.blit(c, x, y, self.tran)
+            self.blit(c, px, py, self.tran)
             yield ('sleep', max(FRAME_MS, delay * 10))
-            if saved:
+            for _ in range(incr):          # Bresenham, like the original
+                if x == x2 and y == y2:
+                    break
+                if dx > dy:
+                    x += sx
+                    err -= dy
+                    if err < 0:
+                        err += dx
+                        y += sy
+                else:
+                    y += sy
+                    err -= dx
+                    if err < 0:
+                        err += dy
+                        x += sx
+            i += 1
+            left -= 1
+            if saved and not done():
                 (bx0, by0, bx1, _), rows = saved
                 for r, row in enumerate(rows):
                     o = (by0 + r) * s.w + bx0
@@ -928,8 +1142,27 @@ class Player:
     def c_waitkey(self, a):
         t = self.num(a, 0, 0) if a and a[0] else 0
         key = yield from self.wait(t if t > 0 else None)
-        if len(a) > 1 and key is not None:
+        if len(a) > 1 and key is None:
+            # WAITKEY time,label: go to the label if no key came in time
             self.goto(a[1])
+
+    c_wait = c_waitkey      # GRASP 1.x: WAIT and WAITKEY share a handler
+
+    def c_pan(self, a):
+        """PAN x1,y1,x2,y2: move the display start one pixel per frame."""
+        s = self.scr()
+        if s.text:
+            return
+        x1, y1, x2, y2 = (self.num(a, i) for i in range(4))
+        steps = max(abs(x2 - x1), abs(y2 - y1))
+        for i in range(steps + 1):
+            if steps:
+                s.view = (x1 + (x2 - x1) * i // steps,
+                          y1 + (y2 - y1) * i // steps)
+            else:
+                s.view = (x2, y2)
+            self.dirty = True
+            yield ('sleep', 16)
 
     def c_ifkey(self, a):
         if len(a) >= 2 and self.keybuf:
@@ -1006,17 +1239,43 @@ class Player:
             self.goto(a[1])
 
     def c_clearscr(self, a):
+        """Fill the window with the current colour (GRASP 1.x behaviour)."""
         s = self.scr()
-        s.fb[:] = bytes(len(s.fb))
+        if s.text:
+            s.fb[0::2] = b' ' * (len(s.fb) // 2)
+            s.fb[1::2] = bytes([self.fill_color() or 7]) * (len(s.fb) // 2)
+        else:
+            x0, y0, x1, y1 = self.window or (0, 0, s.w, s.h)
+            span = bytes([self.fill_color()]) * (x1 - x0)
+            for r in range(y0, y1):
+                s.fb[r * s.w + x0:r * s.w + x1] = span
         self.dirty = True
         yield from self.frame(1)
 
-    c_resetscr = c_clearscr
     c_cls = c_clearscr
+
+    def c_resetscr(self, a):
+        s = self.scr()
+        s.set_mode(s.mode)
+        self.window = None
+        self.palette_set = False
+        self.dirty = True
+        yield from self.frame(1)
+
+    def fill_color(self):
+        """Colour for CLEARSCR and buffer-0 fades: GRASP 1.x resets the
+        colour to 0 on VIDEO, so before any COLOR command fills are black."""
+        return (self.color if self.color_set else 0) & 255
 
     def c_color(self, a):
         self.scr()
         self.color = self.num(a, 0, 15)
+        self.color_set = True
+        if len(a) > 1:
+            self.bgcolor = self.num(a, 1)
+
+    def c_fstyle(self, a):
+        self.fstyle = self.num(a, 0)
 
     def c_point(self, a):
         self.scr()
@@ -1075,6 +1334,7 @@ class Player:
         d = self.find(a[0], ['.fnt', '.set']) if a else None
         if d:
             self.font = Font(d)
+            self.char_gap = self.space_gap = None    # back to the font's own
 
     def c_ffree(self, a):
         self.font = None
@@ -1094,6 +1354,10 @@ class Player:
             delay = self.num(a, 3)
         text = text.strip().strip('"')
         x, y = self.num(a, 0), self.num(a, 1)
+        if self.screen.text:
+            self.put_text(x, y, text)
+            yield from self.frame(1)
+            return
         if delay:
             for ch in text:
                 x = self.draw_text(x, y, ch)
@@ -1128,6 +1392,7 @@ class Player:
             idx = self.num(a, i) & 255
             pal[idx] = ega64(self.num(a, i + 1) & 63)
         self.apply_palette(pal)
+        self.palette_set = True
 
     def c_setcolor(self, a):
         s = self.scr()
@@ -1135,6 +1400,7 @@ class Player:
         for i in range(min(16, len(a))):
             pal[i] = ega64(self.num(a, i) & 63)
         self.apply_palette(pal)
+        self.palette_set = True
 
     def c_setrgb(self, a):
         s = self.scr()
@@ -1142,6 +1408,7 @@ class Player:
         idx = self.num(a, 0) & 255
         pal[idx] = tuple(min(255, self.num(a, i) * 255 // 63) for i in (1, 2, 3))
         self.apply_palette(pal)
+        self.palette_set = True
 
     def c_set(self, a):
         if len(a) >= 2:
@@ -1413,7 +1680,7 @@ class App:
             return
         p.dirty = False
         s = p.screen
-        fb = bytes(s.fb)
+        fb, sw, sh = s.frame()
         rgb = bytearray(len(fb) * 3)
         disp = DISPLAYS[self.display]
         if disp == 'VGA':
@@ -1425,8 +1692,8 @@ class App:
             if self.tab_cache.get('key') != key:
                 self.tab_cache = {'key': key, 'tabs': display_tables(s.pal, disp)}
             tabs = self.tab_cache['tabs']
-            w = s.w
-            for y in range(s.h):
+            w = sw
+            for y in range(sh):
                 row = fb[y * w:(y + 1) * w]
                 base = y * w * 3
                 for px in range(2):
@@ -1434,11 +1701,11 @@ class App:
                     t = tabs[(y & 1, px)]
                     for ch in range(3):
                         rgb[base + px * 3 + ch:base + w * 3:6] = sub.translate(t[ch])
-        img = tk.PhotoImage(data=b'P6 %d %d 255\n' % (s.w, s.h) + bytes(rgb),
+        img = tk.PhotoImage(data=b'P6 %d %d 255\n' % (sw, sh) + bytes(rgb),
                             format='PPM')
         c = self.canvas
         W, H = max(1, c.winfo_width()), max(1, c.winfo_height())
-        k = max(1, min(W // s.w, H // s.h))
+        k = max(1, min(W // sw, H // sh))
         if k > 1:
             img = img.zoom(k)
         self.photo = img

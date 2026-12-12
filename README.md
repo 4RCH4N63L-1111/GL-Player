@@ -94,14 +94,17 @@ A menu lists every `.GL` file in that folder.
   `.CLP` clippings and GIF
 * **Fonts:** GRASP bitmap fonts
 * **Video modes:** the GRASP/Pictor mode letters from 320×200 up to 1024×768, in 2,
-  4, 16 or 256 colours
+  4, 16 or 256 colours, and 40×25 / 80×25 text modes
 * **Script commands:** the common ones, including VIDEO, PLOAD, PFADE, PALETTE,
   CLOAD, PUTUP, CFADE, FLY, FLOAT, TEXT, WAITKEY, GOTO / GOSUB, MARK / LOOP,
   WHEN / IFKEY and LINK
 
 * **Old GRASP 1.x ("Ancient") animations**, the ones that otherwise need the obsolete
-  OLDGRASP viewer: space-separated arguments (`PLOAD BULLY 1`) and the old `FADE`
-  command are understood
+  OLDGRASP viewer. All eight on the collection page play: ALLTOONS, CITYLIFE, GRAFX,
+  MTV2, PCL, PITCH, SPACEY and TURKEY. The GRASP 1.x behaviour comes from the original
+  1986 interpreter: space-separated arguments, `FADE`, `WAIT`, `MODE` (CGA palettes),
+  `PAN`, `FSTYLE` text shadows, proportional fonts, text-mode screens (`VIDEO 0`–`2`)
+  and `CLEARSCR` filling with the current colour
 
 The player skips any command it does not recognise, so animations that use rarer
 features still play, but parts of them may be missing.
